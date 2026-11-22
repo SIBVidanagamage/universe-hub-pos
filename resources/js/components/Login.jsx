@@ -7,13 +7,14 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { useToast } from '@/components/ui/use-toast';
-import { Smartphone, Lock, Mail, AlertTriangle, ExternalLink, ShieldCheck, ArrowRight } from 'lucide-react';
+import { Smartphone, Lock, Mail, AlertTriangle, ExternalLink, ShieldCheck, ArrowRight, Eye, EyeOff } from 'lucide-react';
 
 // The onLogin function will now be provided by a custom hook or context
 export function Login({ onLogin }) {
   // State now holds email and password, matching the backend
   const [credentials, setCredentials] = useState({ email: '', password: '' });
   const [loading, setLoading] = useState(false);
+  const [showPassword, setShowPassword] = useState(false);
   const [dbOffline, setDbOffline] = useState(false);
   const { toast } = useToast();
 
@@ -180,18 +181,29 @@ export function Login({ onLogin }) {
                 </div>
               </div>
               <div className="space-y-1.5">
-                <Label htmlFor="password" className="text-gray-200 text-xs font-medium">Password</Label>
+                <div className="flex items-center justify-between">
+                  <Label htmlFor="password" className="text-gray-200 text-xs font-medium">Password</Label>
+                  <span className="text-[10px] text-gray-400">Default: <code className="text-cyan-300">admin123</code></span>
+                </div>
                 <div className="relative">
                   <Lock className="absolute left-3 top-3 h-4 w-4 text-gray-400" />
                   <Input
                     id="password"
-                    type="password"
-                    placeholder="••••••••"
+                    type={showPassword ? "text" : "password"}
+                    placeholder="Enter password"
                     value={credentials.password}
                     onChange={(e) => setCredentials(prev => ({ ...prev, password: e.target.value }))}
-                    className="pl-10 bg-white/10 border-white/20 text-white placeholder:text-gray-500 rounded-xl focus:border-purple-400 transition-colors"
+                    className="pl-10 pr-10 bg-white/10 border-white/20 text-white placeholder:text-gray-500 rounded-xl focus:border-purple-400 transition-colors"
                     required
                   />
+                  <button
+                    type="button"
+                    onClick={() => setShowPassword(prev => !prev)}
+                    className="absolute right-3 top-3 text-gray-400 hover:text-white transition-colors"
+                    title={showPassword ? "Hide password" : "Show password"}
+                  >
+                    {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                  </button>
                 </div>
               </div>
               
