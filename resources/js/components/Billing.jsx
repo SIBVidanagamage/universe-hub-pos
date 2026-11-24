@@ -11,9 +11,10 @@ import { useBundles } from '@/hooks/useBundles';
 import { useSales } from '@/hooks/useSales';
 import { useQZ } from '@/hooks/useQZ';
 import { useAuth } from '@/hooks/useAuth';
-import { ShoppingCart, Plus, Minus, Trash2, Receipt, History, Printer, Smartphone } from 'lucide-react';
+import { ShoppingCart, Plus, Minus, Trash2, Receipt, History, Printer, Smartphone, Search } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { supabase } from '@/lib/supabase';
+import { printSaleBill } from '@/lib/billPrinter';
 
 export function Billing() {
   const { inventory } = useInventory();
@@ -223,226 +224,10 @@ export function Billing() {
   const exchangeCredit = parseFloat(exchangeValue) || 0;
   const grandTotal = Math.max(0, subtotal - totalDiscount - exchangeCredit);
 
+  const [recentBillSearch, setRecentBillSearch] = useState('');
+
   const handlePrintBill = async (saleData, printerType = 'epson') => {
-    if (!isConnected) {
-        toast({ title: "Printer Error", description: "QZ Tray is not connected. Please start it and refresh.", variant: "destructive" });
-        return;
-    }
-
-    const printerName = printerType === 'thermal' ? "Xprinter XP-365B" : "EPSON LQ-310";
-
-    const formatDate = (dateString) => {
-        const date = new Date(dateString);
-        const day = String(date.getDate()).padStart(2, '0');
-        const month = String(date.getMonth() + 1).padStart(2, '0');
-        const year = date.getFullYear();
-        let hours = date.getHours();
-        const minutes = String(date.getMinutes()).padStart(2, '0');
-        const ampm = hours >= 12 ? 'PM' : 'AM';
-        hours = hours % 12;
-        hours = hours ? hours : 12;
-        const strTime = String(hours).padStart(2, '0') + ':' + minutes + ' ' + ampm;
-        return `${day}/${month}/${year} ${strTime}`;
-    };
-    const formattedDate = formatDate(saleData.created_at);
-
-    const billItemsHtml = saleData.items.map((item, index) => {
-        const warrantyMonths = item.saleable?.warranty_period_months;
-        const warrantyText = warrantyMonths && warrantyMonths > 0
-            ? `<br><small style="font-size: 8pt;">(${warrantyMonths} Month${warrantyMonths > 1 ? 's' : ''} Warranty)</small>`
-            : '';
-        const unitCodeText = item.sold_item_codes?.length
-            ? `<br><small style="font-size: 8pt;">Unit: ${item.sold_item_codes.join(', ')}</small>`
-            : '';
-        const serialNumberText = item.saleable?.serial_number
-            ? `<br><small style="font-size: 8pt;">S/N: ${item.saleable.serial_number}</small>`
-            : '';
-        const phoneDetails = item.saleable?.product_type === 'phone'
-            ? `<br><small style="font-size: 8pt;">${item.saleable.phone_brand || ''} ${item.saleable.phone_model || ''} | ${item.saleable.phone_color || ''} | ${item.saleable.phone_storage || ''} <br> IMEI: ${item.saleable.phone_imei || ''}</small>`
-            : '';
-        const itemSubtotal = item.quantity * item.price_at_sale;
-        const itemDiscount = (item.discount || 0) * item.quantity;
-        const itemTotal = itemSubtotal - itemDiscount;
-
-        return `
-            <tr>
-                <td style="padding: 2px; text-align: left; vertical-align: top;">${index + 1}.</td>
-                <td style="padding: 2px; text-align: left; word-break: break-all;">
-                    ${item.saleable.name}
-                    ${warrantyText}
-                    ${unitCodeText}
-                    ${serialNumberText}
-                    ${phoneDetails}
-                </td>
-                <td style="padding: 2px; text-align: right; vertical-align: top;">${item.quantity}</td>
-                <td style="padding: 2px; text-align: right; vertical-align: top;">${parseFloat(item.price_at_sale).toFixed(2)}</td>
-                <td style="padding: 2px; text-align: right; vertical-align: top;">${parseFloat(item.discount || 0).toFixed(2)}</td>
-                <td style="padding: 2px; text-align: right; vertical-align: top;">${itemTotal.toFixed(2)}</td>
-            </tr>
-        `;
-    }).join('');
-
-    const hasExchangePhone = parseFloat(saleData.exchange_value || 0) > 0;
-    const exchangePhoneHtml = hasExchangePhone ? `
-            <table style="width: 100%; font-size: 8pt; margin-top: 10px; border-collapse: collapse;">
-                <tr>
-                    <td colspan="2" style="padding: 3px 5px;"><strong>Exchange Device</strong></td>
-                </tr>
-                <tr>
-                    <td style="padding: 3px 5px;">${saleData.exchange_phone_brand || '-'} ${saleData.exchange_phone_model || ''}</td>
-                    <td style="padding: 3px 5px;">Color: ${saleData.exchange_phone_color || '-'} | Storage: ${saleData.exchange_phone_storage || '-'}</td>
-                </tr>
-                <tr>
-                    <td colspan="2" style="padding: 3px 5px;">IMEI: ${saleData.exchange_phone_imei || '-'}</td>
-                </tr>
-            </table>` : '';
-
-    let billHtml = '';
-
-    if (printerType === 'thermal') {
-        // --- THERMAL RECEIPT FORMAT (Xprinter XP-365B) ---
-        const thermalItemsHtml = saleData.items.map((item, index) => {
-            const itemTotal = (item.quantity * item.price_at_sale) - ((item.discount || 0) * item.quantity);
-            const serialText = item.saleable?.serial_number ? `<br><small style="font-size: 7pt;">S/N: ${item.saleable.serial_number}</small>` : '';
-            return `
-                <tr>
-                    <td style="padding: 2px 0; border-bottom: 1px dotted #ccc;" colspan="4">
-                        ${item.saleable.name}
-                        ${item.sold_item_codes?.length ? `<br><small style="font-size: 7pt;">SN: ${item.sold_item_codes.join(', ')}</small>` : ''}
-                        ${serialText}
-                    </td>
-                </tr>
-                <tr>
-                    <td style="padding: 2px 0; text-align: left;">${item.quantity}</td>
-                    <td style="padding: 2px 0; text-align: right;">${parseFloat(item.price_at_sale).toFixed(2)}</td>
-                    <td style="padding: 2px 0; text-align: right;">${parseFloat(item.discount || 0).toFixed(2)}</td>
-                    <td style="padding: 2px 0; text-align: right;">${itemTotal.toFixed(2)}</td>
-                </tr>
-            `;
-        }).join('');
-
-        billHtml = `
-        <html>
-            <body style="font-family: Arial, sans-serif; font-size: 9pt; width: 72mm; margin: 0 auto; padding: 0;">
-                <div style="text-align: center; margin-bottom: 5px;">
-                    <h1 style="font-size: 14pt; margin: 0; font-weight: bold;">UNIVERSE HUB</h1>
-                    <p style="margin: 0; font-size: 8pt;">188/8 C, High Level Road, Maharagama</p>
-                    <p style="margin: 0; font-size: 8pt;">Phone: 074-021-9239</p>
-                </div>
-                <div style="text-align: center; border-top: 1px dashed black; border-bottom: 1px dashed black; padding: 2px 0; margin-bottom: 5px;">
-                    <strong>RECEIPT</strong>
-                </div>
-                <table style="width: 100%; font-size: 8pt; margin-bottom: 5px;">
-                    <tr><td style="text-align: left;"><strong>Inv #:</strong> ${saleData.id}</td><td style="text-align: right;">${formattedDate}</td></tr>
-                    <tr><td style="text-align: left;"><strong>Cashier:</strong> ${saleData.user.name}</td><td style="text-align: right;"><strong>Cust:</strong> ${saleData.customer_name}</td></tr>
-                </table>
-                <table style="width: 100%; font-size: 8pt; border-collapse: collapse;">
-                    <thead>
-                        <tr>
-                            <th style="text-align: left; padding: 2px 0; border-bottom: 1px solid black; border-top: 1px solid black; width: 10%;">Qty</th>
-                            <th style="text-align: right; padding: 2px 0; border-bottom: 1px solid black; border-top: 1px solid black; width: 30%;">Price</th>
-                            <th style="text-align: right; padding: 2px 0; border-bottom: 1px solid black; border-top: 1px solid black; width: 30%;">Dis.</th>
-                            <th style="text-align: right; padding: 2px 0; border-bottom: 1px solid black; border-top: 1px solid black; width: 30%;">Total</th>
-                        </tr>
-                    </thead>
-                    <tbody>${thermalItemsHtml}</tbody>
-                </table>
-                <table style="width: 100%; margin-top: 5px; font-size: 8pt;">
-                    <tr><td style="text-align: right; padding-right: 10px;">Subtotal:</td><td style="text-align: right;">${parseFloat(saleData.subtotal).toFixed(2)}</td></tr>
-                    <tr><td style="text-align: right; padding-right: 10px;">Discount:</td><td style="text-align: right;">${parseFloat(saleData.discount).toFixed(2)}</td></tr>
-                    <tr><td style="text-align: right; padding-right: 10px;">Exch. Device:</td><td style="text-align: right;">${parseFloat(saleData.exchange_value || 0).toFixed(2)}</td></tr>
-                    <tr><td style="text-align: right; padding-right: 10px; font-size: 10pt; font-weight: bold;">Total:</td><td style="text-align: right; font-size: 10pt; font-weight: bold;">${parseFloat(saleData.total).toFixed(2)}</td></tr>
-                </table>
-                <div style="text-align: center; margin-top: 10px; font-size: 8pt;">
-                    <p style="margin: 0;">Thank you for your purchase!</p>
-                    <p style="margin: 0; font-size: 7pt; margin-top: 5px;">No warranty for these items.</p>
-                </div>
-            </body>
-        </html>`;
-    } else {
-        // --- EPSON DOT MATRIX FORMAT ---
-        billHtml = `
-        <html>
-        <body style="font-family: 'Courier New', monospace; font-size: 10pt; width: 100%; padding: 0.1in;">
-            <table style="width: 100%; border-collapse: collapse; margin-bottom: 10px;">
-                <tr>
-                    <td style="width: 160px; vertical-align: top;"><img src="https://i.ibb.co/JRg1bTsg/Artboard-1.png" alt="Logo" style="width: 150px; height: auto;"/></td>
-                    <td style="vertical-align: top; padding-left: 15px;">
-                        <h1 style="font-size: 16pt; margin: 0; text-align: left;">UNIVERSE HUB</h1>
-                        <p style="margin: 0; text-align: left;">188/8 C, High Level Road, Maharagama</p>
-                        <p style="margin: 0; text-align: left;">Phone: 074-021-9239</p>
-                    </td>
-                </tr>
-            </table>
-            <h2 style="font-size: 10pt; border-top: 1px dashed black; border-bottom: 1px dashed black; padding: 5px 0; text-align: center;">INVOICE</h2>
-            <table style="width: 100%; font-size: 8pt; margin-top: 15px; border-collapse: collapse;">
-                <tr>
-                    <td style="text-align: left; width: 50%; padding: 3px 5px;"><strong>Invoice #:</strong> ${saleData.id}</td>
-                    <td style="text-align: right; width: 50%; padding: 3px 180px 3px 5px;"><strong>Date:</strong> ${formattedDate}</td>
-                </tr>
-                <tr>
-                    <td style="text-align: left; width: 50%; padding: 3px 5px;"><strong>Cashier:</strong> ${saleData.user.name}</td>
-                    <td style="text-align: right; width: 50%; word-break: break-all; padding: 3px 180px 3px 5px;"><strong>Customer:</strong> ${saleData.customer_name}</td>
-                </tr>
-                ${saleData.customer_email || saleData.customer_phone ? `
-                <tr>
-                    <td style="text-align: left; width: 50%; padding: 3px 5px;"><strong>Email:</strong> ${saleData.customer_email || '-'}</td>
-                    <td style="text-align: right; width: 50%; padding: 3px 180px 3px 5px;"><strong>Phone:</strong> ${saleData.customer_phone || '-'}</td>
-                </tr>` : ''}
-            </table>
-            <hr style="border: 1px dashed black; margin-top: 10px;" />
-            <table style="width: 100%;font-size: 8pt; margin-top: 10px; border-collapse: collapse;">
-                <thead>
-                    <tr>
-                        <th style="text-align: left; padding: 2px; width: 5%;">#</th>
-                        <th style="text-align: left; padding: 2px; width: 30%;">Item</th>
-                        <th style="text-align: right; padding: 2px; width: 5%;">Qty</th>
-                        <th style="text-align: right; padding: 2px; width: 10%;">Price</th>
-                        <th style="text-align: right; padding: 2px; width: 10%;">Discount</th>
-                        <th style="text-align: right; padding: 2px; width: 10%;">Total</th>
-                    </tr>
-                </thead>
-                <tbody>${billItemsHtml}</tbody>
-            </table>
-            ${exchangePhoneHtml}
-            <hr style="border: 1px dashed black; margin-top: 10px;" />
-            <table style="width: 100%; margin-top: 10px; font-size: 8pt;">
-                <tbody>
-                    <tr>
-                        <td style="text-align: right; font-size: 8pt; padding-right: 40px;">Subtotal:</td>
-                        <td style="text-align: right; font-size: 8pt; padding-right: 200px;">LKR ${parseFloat(saleData.subtotal).toFixed(2)}</td>
-                    </tr>
-                    <tr>
-                        <td style="text-align: right; font-size: 8pt; padding-right: 40px;">Total Discount:</td>
-                        <td style="text-align: right; font-size: 8pt; padding-right: 200px;">LKR ${parseFloat(saleData.discount).toFixed(2)}</td>
-                    </tr>
-                    <tr>
-                        <td style="text-align: right; font-size: 8pt; padding-right: 40px;">Exchange Device:</td>
-                        <td style="text-align: right; font-size: 8pt; padding-right: 200px;">LKR ${parseFloat(saleData.exchange_value || 0).toFixed(2)}</td>
-                    </tr>
-                    <tr>
-                        <td style="text-align: right; font-size: 10pt; padding-right: 40px; font-weight: bold;">Grand Total:</td>
-                        <td style="text-align: right; font-size: 10pt; padding-right: 200px; font-weight: bold;">LKR ${parseFloat(saleData.total).toFixed(2)}</td>
-                    </tr>
-                </tbody>
-            </table>
-            <div style="text-align: center; margin-top: 20px;"><p>Thank you for your purchase!</p></div>
-
-        </body>
-    </html>`;
-    }
-
-    const data = [{ type: 'html', format: 'plain', data: billHtml }];
-    
-    // Configure based on printer type
-    const config = window.qz.configs.create(printerName, 
-        printerType === 'thermal'
-        ? { size: { width: 76 }, units: 'mm', margins: { top: 0, right: 0, bottom: 0, left: 0 } }
-        : { size: { width: 9.5, height: 5.5 }, units: 'in', margins: { top: 0.25, right: 0.25, bottom: 0.25, left: 0.25 } }
-    );
-    
-    try { await print(config, data); toast({ title: "Printing", description: `Bill sent to ${printerName}.` }); }
-    catch (error) { toast({ title: "Printing Failed", description: `Could not print to ${printerName}. Please check QZ Tray.`, variant: "destructive" }); }
+    await printSaleBill(saleData, printerType, print, toast);
   };
 
   const processSale = async (printerType) => {
@@ -592,9 +377,16 @@ export function Billing() {
   };
 
   const recentSales = useMemo(() => {
-    // The sales from the hook are already sorted by latest first
-    return sales.slice(0, 5);
-  }, [sales]);
+    const sorted = [...(sales || [])].sort((a, b) => (Number(b.id) || 0) - (Number(a.id) || 0));
+    if (!recentBillSearch) {
+      return sorted.slice(0, 10);
+    }
+    const term = recentBillSearch.toLowerCase();
+    return sorted.filter(s =>
+      s.id?.toString().includes(term) ||
+      s.customer_name?.toLowerCase().includes(term)
+    ).slice(0, 25);
+  }, [sales, recentBillSearch]);
 
   // Check if any item in the cart has a warranty
   const cartHasWarrantyItems = cart.some(item => item.warrantyPeriod > 0);
@@ -860,34 +652,57 @@ export function Billing() {
 
           {/* --- Bill History Section --- */}
           <Card className="glass-effect shadow-xl">
-            <CardHeader>
-              <CardTitle className="flex items-center text-2xl tracking-wide text-white"><History className="w-6 h-6 mr-3 text-cosmic-blue" />Recent Bills</CardTitle>
+            <CardHeader className="pb-3">
+              <div className="flex items-center justify-between">
+                <CardTitle className="flex items-center text-xl tracking-wide text-white">
+                  <History className="w-5 h-5 mr-2 text-cosmic-blue" />Recent Bills
+                </CardTitle>
+                <span className="text-xs text-gray-400">Total: {sales.length}</span>
+              </div>
+              <div className="relative mt-2">
+                <Search className="w-3.5 h-3.5 absolute left-2.5 top-2.5 text-gray-400" />
+                <Input
+                  placeholder="Search invoice # or customer name..."
+                  value={recentBillSearch}
+                  onChange={(e) => setRecentBillSearch(e.target.value)}
+                  className="h-8 pl-8 text-xs bg-white/10 border-white/20 text-white placeholder:text-gray-400 rounded-lg focus:border-cyan-400"
+                />
+              </div>
             </CardHeader>
             <CardContent>
               {recentSales.length > 0 ? (
-                <ul className="space-y-2">
-                  {recentSales.map(sale => (
-                    <li key={sale.id} className="flex flex-col gap-2 p-3 bg-white/5 rounded-xl border border-white/5">
-                      <div className="flex items-center justify-between">
-                        <div>
-                            <p className="font-medium text-white">Invoice #{sale.id}</p>
-                            <p className="text-xs text-gray-400">{sale.customer_name}</p>
+                <div className="max-h-[440px] overflow-y-auto space-y-2 pr-1">
+                  <ul className="space-y-2">
+                    {recentSales.map(sale => (
+                      <li key={sale.id} className="flex flex-col gap-2 p-3 bg-white/5 rounded-xl border border-white/5 hover:border-white/15 transition-colors">
+                        <div className="flex items-center justify-between">
+                          <div>
+                            <div className="flex items-center gap-2">
+                              <p className="font-bold text-white text-sm">Invoice #{sale.id}</p>
+                              {sale.isRepair && (
+                                <span className="text-[10px] px-1.5 py-0.5 rounded bg-blue-500/20 text-cyan-300 border border-blue-500/30">
+                                  Repair
+                                </span>
+                              )}
+                            </div>
+                            <p className="text-xs text-gray-300 mt-0.5">{sale.customer_name}</p>
+                          </div>
+                          <p className="font-bold text-cyan-300 text-sm">LKR {parseFloat(sale.total).toFixed(2)}</p>
                         </div>
-                        <p className="font-bold text-white text-sm">LKR {parseFloat(sale.total).toFixed(2)}</p>
-                      </div>
-                      <div className="flex gap-2 justify-end mt-1">
-                        <Button size="sm" variant="secondary" className="text-xs h-7 bg-white/10 text-white hover:bg-white/20 border-0" onClick={() => handlePrintBill(sale, 'thermal')}>
+                        <div className="flex gap-2 justify-end mt-1 pt-1 border-t border-white/5">
+                          <Button size="sm" variant="secondary" className="text-xs h-7 px-2.5 bg-emerald-600/30 text-emerald-300 hover:bg-emerald-600 hover:text-white border border-emerald-500/30" onClick={() => handlePrintBill(sale, 'thermal')}>
                             <Receipt className="w-3 h-3 mr-1" /> Thermal
-                        </Button>
-                        <Button size="sm" variant="secondary" className="text-xs h-7 bg-cosmic-blue/20 text-blue-300 hover:bg-cosmic-blue/40 border-0" onClick={() => handlePrintBill(sale, 'epson')}>
+                          </Button>
+                          <Button size="sm" variant="secondary" className="text-xs h-7 px-2.5 bg-cosmic-blue/20 text-blue-300 hover:bg-cosmic-blue/50 hover:text-white border border-blue-500/30" onClick={() => handlePrintBill(sale, 'epson')}>
                             <Printer className="w-3 h-3 mr-1" /> Warranty (EPSON)
-                        </Button>
-                      </div>
-                    </li>
-                  ))}
-                </ul>
+                          </Button>
+                        </div>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
               ) : (
-                <p className="text-sm text-gray-400 text-center">No recent sales found.</p>
+                <p className="text-sm text-gray-400 text-center py-4">No recent sales found.</p>
               )}
             </CardContent>
           </Card>

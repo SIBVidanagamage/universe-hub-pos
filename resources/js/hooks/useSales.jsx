@@ -34,7 +34,7 @@ export const SalesProvider = ({ children }) => {
             const { data: salesDataRaw, error } = await supabase
                 .from('sales')
                 .select('*, sale_items(*), customers(name), users(name)')
-                .order('created_at', { ascending: false });
+                .order('id', { ascending: false });
 
             if (error) throw error;
             
@@ -67,6 +67,9 @@ export const SalesProvider = ({ children }) => {
                 };
             });
             
+            // Guarantee newest invoices (highest ID) are always first
+            salesData.sort((a, b) => (Number(b.id) || 0) - (Number(a.id) || 0));
+
             setSales(salesData);
 
             // Calculate stats locally
@@ -195,7 +198,9 @@ export const SalesProvider = ({ children }) => {
             exchange_phone_storage: salePayload.exchangePhoneStorage,
             tax: 0,
             total,
-            profit: finalProfit
+            profit: finalProfit,
+            created_at: new Date().toISOString(),
+            updated_at: new Date().toISOString()
         };
 
         const { data: insertedSales, error: saleError } = await supabase.from('sales').insert([saleRecord]).select();

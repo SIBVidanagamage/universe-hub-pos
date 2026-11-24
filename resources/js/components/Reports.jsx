@@ -27,14 +27,18 @@ import {
   ChevronRight,
   Edit3,
   Wrench,
-  ShoppingBag
+  ShoppingBag,
+  Receipt,
+  Printer
 } from 'lucide-react';
 import { useToast } from '@/components/ui/use-toast';
+import { useQZ } from '@/hooks/useQZ';
+import { printSaleBill } from '@/lib/billPrinter';
 import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
 
 // A new component to render the receipt details in the popup
-const ReceiptView = ({ sale }) => {
+const ReceiptView = ({ sale, onPrint }) => {
   if (!sale) return null;
 
   return (
@@ -83,6 +87,24 @@ const ReceiptView = ({ sale }) => {
         <p className="text-lg font-bold text-white"><strong>Total:</strong> LKR {parseFloat(sale.total).toFixed(2)}</p>
         <p className="text-sm font-semibold text-emerald-400"><strong>Net Profit:</strong> LKR {parseFloat(sale.profit || 0).toFixed(2)}</p>
       </div>
+
+      {/* Print Actions inside View Modal */}
+      <div className="flex flex-wrap items-center justify-end gap-2.5 mt-5 pt-4 border-t border-white/10">
+        <Button
+          size="sm"
+          className="bg-emerald-600 hover:bg-emerald-500 text-white font-semibold text-xs h-9 px-3 shadow-md transition-colors"
+          onClick={() => onPrint && onPrint(sale, 'thermal')}
+        >
+          <Receipt className="w-4 h-4 mr-1.5" /> Print Thermal Receipt (XP-365B)
+        </Button>
+        <Button
+          size="sm"
+          className="bg-blue-600 hover:bg-blue-500 text-white font-semibold text-xs h-9 px-3 shadow-md transition-colors"
+          onClick={() => onPrint && onPrint(sale, 'epson')}
+        >
+          <Printer className="w-4 h-4 mr-1.5" /> Print Warranty Bill (EPSON LQ-310)
+        </Button>
+      </div>
     </div>
   );
 };
@@ -90,7 +112,12 @@ const ReceiptView = ({ sale }) => {
 
 export function Reports() {
   const { sales, loading, dailyCash, resetDailyCash, deleteSale, updateSaleCost } = useSales();
+  const { isConnected, print } = useQZ();
   const { toast } = useToast();
+
+  const handlePrintBill = async (sale, printerType) => {
+    await printSaleBill(sale, printerType, print, toast);
+  };
   const [timeFilter, setTimeFilter] = useState('all');
   const [categoryFilter, setCategoryFilter] = useState('all'); // 'all' | 'products' | 'repairs'
   const [customDate, setCustomDate] = useState(format(new Date(), 'yyyy-MM-dd'));
@@ -447,9 +474,27 @@ export function Reports() {
                                 <Button
                                   size="sm"
                                   variant="outline"
+                                  className="h-8 px-2 border-emerald-500/40 bg-emerald-500/10 text-emerald-300 hover:bg-emerald-500 hover:text-black font-semibold text-xs"
+                                  onClick={() => handlePrintBill(sale, 'thermal')}
+                                  title="Print Thermal Receipt (XP-365B)"
+                                >
+                                  <Receipt className="w-3.5 h-3.5" />
+                                </Button>
+                                <Button
+                                  size="sm"
+                                  variant="outline"
+                                  className="h-8 px-2 border-blue-500/40 bg-blue-500/10 text-blue-300 hover:bg-blue-500 hover:text-white font-semibold text-xs"
+                                  onClick={() => handlePrintBill(sale, 'epson')}
+                                  title="Print Warranty / Dot-Matrix Bill (EPSON LQ-310)"
+                                >
+                                  <Printer className="w-3.5 h-3.5" />
+                                </Button>
+                                <Button
+                                  size="sm"
+                                  variant="outline"
                                   className="h-8 px-2 border-white/20 text-white hover:bg-white/10"
                                   onClick={() => handleViewSale(sale)}
-                                  title="View Receipt"
+                                  title="View Full Receipt"
                                 >
                                   <Eye className="w-3.5 h-3.5" />
                                 </Button>
@@ -502,7 +547,7 @@ export function Reports() {
           <DialogHeader>
             <DialogTitle className="text-white">Receipt Details</DialogTitle>
           </DialogHeader>
-          <ReceiptView sale={selectedSale} />
+          <ReceiptView sale={selectedSale} onPrint={handlePrintBill} />
         </DialogContent>
       </Dialog>
 
