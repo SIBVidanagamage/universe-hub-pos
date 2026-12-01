@@ -1,7 +1,31 @@
+import { UNIVERSE_HUB_LOGO_DATA_URI } from './logoData.js';
+
 /**
  * Shared Bill Printing Utility for Universe Hub POS
  * Supports Thermal (Xprinter XP-365B) and Dot Matrix (EPSON LQ-310)
  */
+
+const resolveQzPrinterName = async (printerType) => {
+  const defaultName = printerType === 'thermal' ? 'Xprinter XP-365B' : 'EPSON LQ-310';
+  const keywords = printerType === 'thermal'
+    ? ['xp-365b', 'xprinter']
+    : ['lq-310', 'epson'];
+
+  const printers = await window.qz.printers.find();
+  if (!Array.isArray(printers) || printers.length === 0) {
+    throw new Error(`No printers found in QZ Tray (expected ${defaultName}).`);
+  }
+
+  const exact = printers.find((p) => p.toLowerCase() === defaultName.toLowerCase());
+  if (exact) return exact;
+
+  for (const kw of keywords) {
+    const match = printers.find((p) => p.toLowerCase().includes(kw));
+    if (match) return match;
+  }
+
+  throw new Error(`${defaultName} not found. Installed printers: ${printers.join(', ')}`);
+};
 
 export const printSaleBill = async (saleData, printerType = 'thermal', printFn = null, toastFn = null) => {
   if (!saleData) return;
@@ -162,10 +186,16 @@ export const printSaleBill = async (saleData, printerType = 'thermal', printFn =
     // --- EPSON DOT MATRIX FORMAT ---
     billHtml = `
       <html>
+        <head>
+          <style>
+            @page { size: 9.5in 5.5in; margin: 0.25in; }
+            body { font-family: 'Courier New', monospace; font-size: 10pt; width: 100%; margin: 0; padding: 0.1in; }
+          </style>
+        </head>
         <body style="font-family: 'Courier New', monospace; font-size: 10pt; width: 100%; padding: 0.1in;">
           <table style="width: 100%; border-collapse: collapse; margin-bottom: 10px;">
             <tr>
-              <td style="width: 160px; vertical-align: top;"><img src="https://i.ibb.co/JRg1bTsg/Artboard-1.png" alt="Logo" style="width: 150px; height: auto;"/></td>
+              <td style="width: 160px; vertical-align: top;"><img src="${UNIVERSE_HUB_LOGO_DATA_URI}" alt="Logo" style="width: 150px; height: auto;"/></td>
               <td style="vertical-align: top; padding-left: 15px;">
                 <h1 style="font-size: 16pt; margin: 0; text-align: left;">UNIVERSE HUB</h1>
                 <p style="margin: 0; text-align: left;">188/8 C, High Level Road, Maharagama</p>
@@ -231,21 +261,25 @@ export const printSaleBill = async (saleData, printerType = 'thermal', printFn =
   }
 
   // Check if QZ Tray is available and printing function provided
-  if (typeof window !== 'undefined' && window.qz && window.qz.websocket && window.qz.websocket.isActive() && printFn) {
-    const data = [{ type: 'html', format: 'plain', data: billHtml }];
-    const config = window.qz.configs.create(printerName,
-      printerType === 'thermal'
-        ? { size: { width: 76 }, units: 'mm', margins: { top: 0, right: 0, bottom: 0, left: 0 } }
-        : { size: { width: 9.5, height: 5.5 }, units: 'in', margins: { top: 0.25, right: 0.25, bottom: 0.25, left: 0.25 } }
-    );
-
+  if (typeof window !== 'undefined' && window.qz && window.qz.websocket && printFn) {
     try {
+      if (!window.qz.websocket.isActive()) {
+        await window.qz.websocket.connect();
+      }
+      const matchedPrinter = await resolveQzPrinterName(printerType);
+      const data = [{ type: 'html', format: 'plain', data: billHtml }];
+      const config = window.qz.configs.create(matchedPrinter,
+        printerType === 'thermal'
+          ? { size: { width: 76 }, units: 'mm', margins: { top: 0, right: 0, bottom: 0, left: 0 } }
+          : { size: { width: 9.5, height: 5.5 }, units: 'in', margins: { top: 0.25, right: 0.25, bottom: 0.25, left: 0.25 } }
+      );
+
       await printFn(config, data);
-      if (toastFn) toastFn({ title: "Printing Bill", description: `Invoice #${saleData.id} sent to ${printerName}.` });
+      if (toastFn) toastFn({ title: "Printing Bill", description: `Invoice #${saleData.id} sent to ${matchedPrinter}.` });
       return;
     } catch (err) {
       console.error("QZ print failed:", err);
-      if (toastFn) toastFn({ title: "QZ Print Error", description: `Could not send to ${printerName}. Falling back to browser print.`, variant: "destructive" });
+      if (toastFn) toastFn({ title: "QZ Print Error", description: `${err.message || `Could not send to ${printerName}`}. Opening browser print.`, variant: "destructive" });
     }
   }
 
