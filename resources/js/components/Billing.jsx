@@ -11,10 +11,10 @@ import { useBundles } from '@/hooks/useBundles';
 import { useSales } from '@/hooks/useSales';
 import { useQZ } from '@/hooks/useQZ';
 import { useAuth } from '@/hooks/useAuth';
-import { ShoppingCart, Plus, Minus, Trash2, Receipt, History, Printer, Smartphone, Search } from 'lucide-react';
+import { ShoppingCart, Plus, Minus, Trash2, Receipt, History, Printer, Smartphone, Search, FileDown, MessageCircle } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { supabase } from '@/lib/supabase';
-import { printSaleBill } from '@/lib/billPrinter';
+import { printSaleBill, downloadSaleBillPdf, shareSaleBillWhatsApp } from '@/lib/billPrinter';
 
 export function Billing() {
   const { inventory } = useInventory();
@@ -358,8 +358,19 @@ export function Billing() {
         });
       }
       
-      // Print bill to selected printer
-      await handlePrintBill(newSaleData, printerType);
+      // Output bill according to selected mode
+      const saleWithContact = {
+        ...newSaleData,
+        customer_phone: newSaleData.customer_phone || salePayload.customerPhone || null,
+        customer_email: newSaleData.customer_email || salePayload.customerEmail || null,
+      };
+      if (printerType === 'pdf') {
+        downloadSaleBillPdf(saleWithContact, toast);
+      } else if (printerType === 'whatsapp') {
+        shareSaleBillWhatsApp(saleWithContact, toast);
+      } else {
+        await handlePrintBill(saleWithContact, printerType);
+      }
       
       setCart([]);
       setCustomerName('');
@@ -647,6 +658,26 @@ export function Billing() {
                     Warranty Bill
                 </Button>
               </div>
+              <div className="grid grid-cols-2 gap-3 mt-2">
+                <Button
+                    onClick={() => processSale('pdf')}
+                    variant="outline"
+                    className="w-full py-5 rounded-xl bg-amber-500/15 hover:bg-amber-500/30 text-amber-200 border border-amber-400/30 transition-all"
+                    disabled={cart.length === 0}
+                >
+                    <FileDown className="w-4 h-4 mr-2" />
+                    PDF Bill
+                </Button>
+                <Button
+                    onClick={() => processSale('whatsapp')}
+                    variant="outline"
+                    className="w-full py-5 rounded-xl bg-green-500/20 hover:bg-green-500/35 text-green-300 border border-green-400/35 transition-all"
+                    disabled={cart.length === 0}
+                >
+                    <MessageCircle className="w-4 h-4 mr-2" />
+                    WhatsApp PDF
+                </Button>
+              </div>
             </CardContent>
           </Card>
 
@@ -689,12 +720,18 @@ export function Billing() {
                           </div>
                           <p className="font-bold text-cyan-300 text-sm">LKR {parseFloat(sale.total).toFixed(2)}</p>
                         </div>
-                        <div className="flex gap-2 justify-end mt-1 pt-1 border-t border-white/5">
-                          <Button size="sm" variant="secondary" className="text-xs h-7 px-2.5 bg-emerald-600/30 text-emerald-300 hover:bg-emerald-600 hover:text-white border border-emerald-500/30" onClick={() => handlePrintBill(sale, 'thermal')}>
+                        <div className="flex flex-wrap gap-1.5 justify-end mt-1 pt-1.5 border-t border-white/5">
+                          <Button size="sm" variant="secondary" className="text-xs h-7 px-2 bg-emerald-600/30 text-emerald-300 hover:bg-emerald-600 hover:text-white border border-emerald-500/30" onClick={() => handlePrintBill(sale, 'thermal')}>
                             <Receipt className="w-3 h-3 mr-1" /> Thermal
                           </Button>
-                          <Button size="sm" variant="secondary" className="text-xs h-7 px-2.5 bg-cosmic-blue/20 text-blue-300 hover:bg-cosmic-blue/50 hover:text-white border border-blue-500/30" onClick={() => handlePrintBill(sale, 'epson')}>
+                          <Button size="sm" variant="secondary" className="text-xs h-7 px-2 bg-cosmic-blue/20 text-blue-300 hover:bg-cosmic-blue/50 hover:text-white border border-blue-500/30" onClick={() => handlePrintBill(sale, 'epson')}>
                             <Printer className="w-3 h-3 mr-1" /> Warranty (EPSON)
+                          </Button>
+                          <Button size="sm" variant="secondary" className="text-xs h-7 px-2 bg-amber-500/20 text-amber-300 hover:bg-amber-500 hover:text-black border border-amber-500/30" onClick={() => downloadSaleBillPdf(sale, toast)} title="Download PDF Invoice">
+                            <FileDown className="w-3 h-3 mr-1" /> PDF
+                          </Button>
+                          <Button size="sm" variant="secondary" className="text-xs h-7 px-2 bg-green-600/25 text-green-300 hover:bg-green-600 hover:text-white border border-green-500/35" onClick={() => shareSaleBillWhatsApp(sale, toast)} title="Download PDF & Open WhatsApp">
+                            <MessageCircle className="w-3 h-3 mr-1" /> WhatsApp
                           </Button>
                         </div>
                       </li>

@@ -29,16 +29,18 @@ import {
   Wrench,
   ShoppingBag,
   Receipt,
-  Printer
+  Printer,
+  FileDown,
+  MessageCircle
 } from 'lucide-react';
 import { useToast } from '@/components/ui/use-toast';
 import { useQZ } from '@/hooks/useQZ';
-import { printSaleBill } from '@/lib/billPrinter';
+import { printSaleBill, downloadSaleBillPdf, shareSaleBillWhatsApp } from '@/lib/billPrinter';
 import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
 
 // A new component to render the receipt details in the popup
-const ReceiptView = ({ sale, onPrint }) => {
+const ReceiptView = ({ sale, onPrint, onDownloadPdf, onShareWhatsApp }) => {
   if (!sale) return null;
 
   return (
@@ -103,6 +105,20 @@ const ReceiptView = ({ sale, onPrint }) => {
           onClick={() => onPrint && onPrint(sale, 'epson')}
         >
           <Printer className="w-4 h-4 mr-1.5" /> Print Warranty Bill (EPSON LQ-310)
+        </Button>
+        <Button
+          size="sm"
+          className="bg-amber-500 hover:bg-amber-400 text-black font-semibold text-xs h-9 px-3 shadow-md transition-colors"
+          onClick={() => onDownloadPdf && onDownloadPdf(sale)}
+        >
+          <FileDown className="w-4 h-4 mr-1.5" /> Download PDF
+        </Button>
+        <Button
+          size="sm"
+          className="bg-green-600 hover:bg-green-500 text-white font-semibold text-xs h-9 px-3 shadow-md transition-colors"
+          onClick={() => onShareWhatsApp && onShareWhatsApp(sale)}
+        >
+          <MessageCircle className="w-4 h-4 mr-1.5" /> Send PDF via WhatsApp
         </Button>
       </div>
     </div>
@@ -492,6 +508,24 @@ export function Reports() {
                                 <Button
                                   size="sm"
                                   variant="outline"
+                                  className="h-8 px-2 border-amber-500/40 bg-amber-500/10 text-amber-300 hover:bg-amber-500 hover:text-black font-semibold text-xs"
+                                  onClick={() => downloadSaleBillPdf(sale, toast)}
+                                  title="Download Invoice PDF"
+                                >
+                                  <FileDown className="w-3.5 h-3.5" />
+                                </Button>
+                                <Button
+                                  size="sm"
+                                  variant="outline"
+                                  className="h-8 px-2 border-green-500/40 bg-green-500/10 text-green-300 hover:bg-green-500 hover:text-white font-semibold text-xs"
+                                  onClick={() => shareSaleBillWhatsApp(sale, toast)}
+                                  title="Download PDF & Open WhatsApp"
+                                >
+                                  <MessageCircle className="w-3.5 h-3.5" />
+                                </Button>
+                                <Button
+                                  size="sm"
+                                  variant="outline"
                                   className="h-8 px-2 border-white/20 text-white hover:bg-white/10"
                                   onClick={() => handleViewSale(sale)}
                                   title="View Full Receipt"
@@ -547,7 +581,12 @@ export function Reports() {
           <DialogHeader>
             <DialogTitle className="text-white">Receipt Details</DialogTitle>
           </DialogHeader>
-          <ReceiptView sale={selectedSale} onPrint={handlePrintBill} />
+          <ReceiptView
+            sale={selectedSale}
+            onPrint={handlePrintBill}
+            onDownloadPdf={(sale) => downloadSaleBillPdf(sale, toast)}
+            onShareWhatsApp={(sale) => shareSaleBillWhatsApp(sale, toast)}
+          />
         </DialogContent>
       </Dialog>
 
